@@ -7,6 +7,11 @@ import { z } from "zod";
 import { setLogger } from "./log.js";
 import { userRoutes } from "./routes/users.js";
 import { sessionRoutes } from "./routes/sessions.js";
+import { panicRoutes } from "./routes/panic.js";
+import { helpRoutes } from "./routes/help.js";
+import { guardianRoutes } from "./routes/guardian.js";
+import { placesRoutes } from "./places/routes.js";
+import { buddyRoutes } from "./buddy/routes.js";
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
 
@@ -25,6 +30,12 @@ export async function buildApp() {
   app.get("/health", async () => ({ ok: true, time: new Date().toISOString() }));
   await app.register(userRoutes);
   await app.register(sessionRoutes);
+  // Every lane's plugin is registered here once, so no lane needs to edit this file (docs/LANES.md).
+  await app.register(panicRoutes); // lane 1
+  await app.register(helpRoutes); // lane 1
+  await app.register(guardianRoutes); // lane 2
+  await app.register(placesRoutes); // lane 2
+  await app.register(buddyRoutes); // lane 2
 
   return app;
 }

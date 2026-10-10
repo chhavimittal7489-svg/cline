@@ -13,6 +13,11 @@ export const config = {
   telegramBotUsername: (process.env.TELEGRAM_BOT_USERNAME ?? "").replace(/^@/, ""),
   heartbeatTimeoutSeconds: num("HEARTBEAT_TIMEOUT_SECONDS", 45),
   escalationWaitSeconds: num("ESCALATION_WAIT_SECONDS", 300),
+  // Escalation agent (Cline SDK). "cline" bills the team's Cline credits via CLINE_API_KEY.
+  agentProvider: process.env.AGENT_PROVIDER ?? "cline",
+  agentModel: process.env.AGENT_MODEL ?? "anthropic/claude-haiku-5.5",
+  clineApiKey: process.env.CLINE_API_KEY ?? "",
+  googleMapsApiKey: process.env.GOOGLE_MAPS_API_KEY ?? "",
   // Times in alert messages are shown in Indian Standard Time (demo is in Guwahati).
   timeZone: "Asia/Kolkata",
 };
