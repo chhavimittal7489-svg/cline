@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { getAll, getOne, type ContactRow, type UserRow } from "../db.js";
+import { getAll, getOne, medicalCardOf, type ContactRow, type UserRow } from "../db.js";
 import { telegramLinkUrl } from "../telegramLink.js";
 
 export const newToken = (bytes: number) => randomBytes(bytes).toString("base64url");
@@ -37,6 +37,7 @@ export function meJson(user: UserRow) {
     id: user.id,
     name: user.name,
     escalationWaitSeconds: user.escalation_wait_seconds,
+    medicalCard: medicalCardOf(user),
     contacts: contacts.map(contactJson),
   };
 }

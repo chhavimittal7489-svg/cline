@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 const BASE = process.env.SMOKE_BASE_URL ?? "http://localhost:3000";
 const dbFile = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "data", "safewalk.db");
 const db = new DatabaseSync(dbFile);
+db.exec("PRAGMA busy_timeout = 3000;");
+export const dataDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "data");
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -37,6 +39,29 @@ export async function newUser(name: string): Promise<string> {
   await call("POST", "/contacts", u.body.token, { name: "Mum" });
   await call("POST", "/contacts", u.body.token, { name: "Riya", tier: "wider" });
   return u.body.token;
+}
+
+export const alertCount = (sessionId: string, type: string) =>
+  alertsFor(sessionId).filter((a) => a.type === type).length;
+
+// Test-only write: pretend time has passed (e.g. suspicion mode's 30 min auto-off).
+export const setSessionField = (id: string, column: "expires_at", value: number) =>
+  db.prepare(`UPDATE sessions SET ${column} = ? WHERE id = ?`).run(value, id);
+
+// Multipart upload of one panic audio chunk, like the phone does.
+export async function uploadChunk(token: string, id: string, seq: number, bytes: Uint8Array<ArrayBuffer>, opts: { withFile?: boolean } = {}) {
+  const form = new FormData();
+  form.append("seq", String(seq));
+  form.append("startedAt", String(Date.now()));
+  form.append("durationMs", "10000");
+  if (opts.withFile !== false) form.append("audio", new Blob([bytes], { type: "audio/mp4" }), `chunk-${seq}.m4a`);
+  const res = await fetch(`${BASE}/sessions/${id}/audio`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: form });
+  return { status: res.status, body: (await res.json()) as any };
+}
+
+export async function getBytes(url: string) {
+  const res = await fetch(BASE + url);
+  return { status: res.status, type: res.headers.get("content-type"), bytes: new Uint8Array(await res.arrayBuffer()) };
 }
 
 // Guwahati coordinates (demo location).

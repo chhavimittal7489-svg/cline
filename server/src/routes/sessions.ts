@@ -1,36 +1,27 @@
-import { randomUUID } from "node:crypto";
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { getAll, getOne, run, type ContactRow, type SessionRow, type UserRow } from "../db.js";
+import { getAll, getOne, run, type ContactRow, type UserRow } from "../db.js";
 import { fireAlert, formatTime, guardianUrl, sendContactRestored } from "../alerts.js";
 import { notify } from "../notify/index.js";
-import { authUser, newToken } from "./common.js";
+import { authUser } from "./common.js";
+import {
+  createSession, hasAlert, ownSession, positionFields, recordPosition, sessionById, SUSPICION_MINUTES,
+} from "../sessionStore.js";
+
+const BATTERY_LOW_PERCENT = 10;
 
 const startBody = z.object({
+  // panic and medical sessions are only created by POST /panic, /keyword and /medical.
+  kind: z.enum(["walk", "suspicion"]).default("walk"),
   destination: z.string().trim().max(120).optional(),
   timerMinutes: z.number().min(1).max(240).optional(),
   battery: z.number().int().min(0).max(100).optional(),
   inSafeZone: z.boolean().default(false),
 });
-const heartbeatBody = z.object({
-  lat: z.number().min(-90).max(90).optional(),
-  lng: z.number().min(-180).max(180).optional(),
-  accuracy: z.number().min(0).optional(),
-  battery: z.number().int().min(0).max(100).optional(),
-  inSafeZone: z.boolean(),
-});
+const heartbeatBody = z.object({ ...positionFields, inSafeZone: z.boolean() });
 // The phone checks the PIN locally and only tells the server which kind it was.
 const endBody = z.object({ reason: z.enum(["cancel", "duress"]) });
-
-type IdReq = FastifyRequest<{ Params: { id: string } }>;
-
-function ownSession(req: IdReq, reply: FastifyReply, user: UserRow) {
-  const s = getOne<SessionRow>("SELECT * FROM sessions WHERE id = ? AND user_id = ?", req.params.id, user.id);
-  if (!s) reply.code(404).send({ error: "session not found" });
-  return s;
-}
-
-const sessionById = (id: string) => getOne<SessionRow>("SELECT * FROM sessions WHERE id = ?", id)!;
+const extendBody = z.object({ minutes: z.number().int().min(5).max(60).default(30) });
 
 export async function sessionRoutes(app: FastifyInstance) {
   app.post("/sessions", async (req, reply) => {
@@ -38,18 +29,19 @@ export async function sessionRoutes(app: FastifyInstance) {
     if (!user) return;
     const body = startBody.parse(req.body ?? {});
     const now = Date.now();
-    // One walk at a time: a new walk ends any old normal walk. Duress sessions stay watched.
-    run("UPDATE sessions SET status = 'ended', ended_at = ? WHERE user_id = ? AND status = 'active'", now, user.id);
-    const id = randomUUID();
-    const timerEndsAt = body.timerMinutes ? now + Math.round(body.timerMinutes * 60_000) : null;
+    // One walk/suspicion at a time. Never ends panic, medical or duress sessions.
     run(
-      `INSERT INTO sessions (id, user_id, kind, status, destination, guardian_token, timer_ends_at,
-         in_safe_zone, battery, last_heartbeat_at, created_at)
-       VALUES (?, ?, 'walk', 'active', ?, ?, ?, ?, ?, ?, ?)`,
-      id, user.id, body.destination ?? null, newToken(12), timerEndsAt,
-      body.inSafeZone ? 1 : 0, body.battery ?? null, now, now,
+      "UPDATE sessions SET status = 'ended', ended_at = ? WHERE user_id = ? AND status = 'active' AND kind IN ('walk', 'suspicion')",
+      now, user.id,
     );
-    return { sessionId: id, timerEndsAt, guardianUrl: guardianUrl(sessionById(id)) };
+    const s = createSession(user.id, body.kind, {
+      destination: body.destination,
+      timerEndsAt: body.timerMinutes ? now + Math.round(body.timerMinutes * 60_000) : null,
+      expiresAt: body.kind === "suspicion" ? now + SUSPICION_MINUTES * 60_000 : null,
+      battery: body.battery,
+      inSafeZone: body.inSafeZone,
+    }, now);
+    return { sessionId: s.id, kind: s.kind, timerEndsAt: s.timer_ends_at, expiresAt: s.expires_at, guardianUrl: guardianUrl(s) };
   });
 
   app.post<{ Params: { id: string } }>("/sessions/:id/heartbeat", async (req, reply) => {
@@ -59,19 +51,26 @@ export async function sessionRoutes(app: FastifyInstance) {
     if (!s) return;
     const body = heartbeatBody.parse(req.body);
     if (s.status === "ended") return { ok: true, active: false };
-    const now = Date.now();
-    // Safety rule 6: inside a safe zone no location is stored, even if one was sent.
-    if (!body.inSafeZone && body.lat != null && body.lng != null) {
-      run("INSERT INTO locations (session_id, lat, lng, accuracy, at) VALUES (?, ?, ?, ?, ?)",
-        s.id, body.lat, body.lng, body.accuracy ?? null, now);
+    // Panic is her own request for help, so its location is kept even inside a safe zone.
+    recordPosition(s, body, { evenInSafeZone: s.kind === "panic" });
+    if (s.lost_contact) await sendContactRestored(sessionById(s.id)!);
+    if (body.battery != null && body.battery <= BATTERY_LOW_PERCENT && !body.inSafeZone && !hasAlert(s.id, "battery_low")) {
+      await fireAlert(sessionById(s.id)!, "battery_low");
     }
-    run(
-      "UPDATE sessions SET last_heartbeat_at = ?, in_safe_zone = ?, battery = COALESCE(?, battery), lost_contact = 0 WHERE id = ?",
-      now, body.inSafeZone ? 1 : 0, body.battery ?? null, s.id,
-    );
-    if (s.lost_contact) await sendContactRestored(sessionById(s.id));
     // Identical answer for normal and duress sessions, so the phone never reveals duress.
     return { ok: true, active: true };
+  });
+
+  app.post<{ Params: { id: string } }>("/sessions/:id/extend", async (req, reply) => {
+    const user = authUser(req, reply);
+    if (!user) return;
+    const s = ownSession(req, reply, user);
+    if (!s) return;
+    if (s.kind !== "suspicion" || s.status !== "active") return reply.code(409).send({ error: "not a suspicion session" });
+    const { minutes } = extendBody.parse(req.body ?? {});
+    const expiresAt = Math.max(s.expires_at ?? 0, Date.now()) + minutes * 60_000;
+    run("UPDATE sessions SET expires_at = ? WHERE id = ?", expiresAt, s.id);
+    return { expiresAt };
   });
 
   app.post<{ Params: { id: string } }>("/sessions/:id/end", async (req, reply) => {
@@ -82,7 +81,7 @@ export async function sessionRoutes(app: FastifyInstance) {
     const { reason } = endBody.parse(req.body);
     if (reason === "duress" && s.status !== "ended") {
       // Safety rule 7: same reply as a cancel, but alerts instantly and the session stays watched.
-      run("UPDATE sessions SET status = 'duress' WHERE id = ?", s.id);
+      run("UPDATE sessions SET status = 'duress', expires_at = NULL WHERE id = ?", s.id);
       await fireAlert(s, "duress");
     } else if (reason === "cancel" && s.status === "active") {
       const now = Date.now();
@@ -99,6 +98,6 @@ async function tellContactsIfAlerted(user: UserRow, sessionId: string, now: numb
   const alerted = getOne<{ n: number }>("SELECT COUNT(*) AS n FROM alerts WHERE session_id = ?", sessionId)!.n > 0;
   if (!alerted) return;
   const contacts = getAll<ContactRow>("SELECT * FROM contacts WHERE user_id = ? AND tier = 'inner' ORDER BY position", user.id);
-  const text = `SafeWalk update: ${user.name} ended her walk with her PIN at ${formatTime(now)}.`;
+  const text = `SafeWalk update: ${user.name} ended her session with her PIN at ${formatTime(now)}.`;
   await Promise.all(contacts.map((c) => notify({ name: c.name, telegramChatId: c.telegram_chat_id }, text)));
 }

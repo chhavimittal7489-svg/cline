@@ -122,3 +122,13 @@ cd server; npm run smoke
 ```
 
 All lines should say `PASS`. The alert texts appear in terminal 1 as `[console notify]`.
+
+### Server smoke test for keyword, panic, audio, medical, helplines, battery, status
+
+Same terminal 1 as above, then in terminal 2 (about 10 s):
+
+```powershell
+cd server; npm run smoke:2
+```
+
+If the server runs on another port, set `$env:SMOKE_BASE_URL='http://localhost:<port>'` first. Test audio files land in `server/data/audio/` (gitignored).

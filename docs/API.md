@@ -33,7 +33,7 @@ Details from the code (same endpoints, more precise):
 - Heartbeat returns `{"ok":true,"active":true}` while the session is open (**also for duress sessions**), and `{"ok":true,"active":false}` after it ended.
 - `POST /sessions` ends the user's previous `active` session (one open session at a time). Duress sessions stay watched.
 
-## Changes to existing endpoints (planned, lane 1)
+## Changes to existing endpoints (exists, lane 1; tested by `npm run smoke:2`)
 
 ### `GET /me` and `PATCH /me`: medical card
 `GET /me` (and `POST /users`, `PATCH /me`) gain `medicalCard` (object or `null`). `PATCH /me` accepts it; send the whole card, `null` clears it. Every field optional, strings ≤ 200 chars:
@@ -83,7 +83,13 @@ All are fixed templates sent instantly by plain code (rule 1), stored in `alerts
 
 Every alert also starts the escalation agent (Cline SDK) **after** the template is sent. The agent can only add messages and move to the next contact; it never cancels or downgrades (rule 2).
 
-## Suspicion mode, keyword, panic (planned, lane 1; used by lane 4)
+## Suspicion mode, keyword, panic (exists, lane 1; used by lane 4)
+
+Rules the server follows for keyword, panic and medical (all three):
+- **Never refused.** If the `sessionId` (path or body) is unknown, ended, or a duress session, the server simply starts a new session of that kind and alerts. The phone should use the returned `sessionId` from then on.
+- An `active` walk/suspicion session is upgraded in place (same id, same guardian link). Panic outranks medical: `POST /medical` on a panic session keeps `kind: "panic"` but still sends the medical alert.
+- Suspicion mode's 30 min auto-off is cancelled the moment it becomes an emergency.
+- The location sent with the request is stored even when `inSafeZone` is true.
 
 ### `POST /sessions/:id/keyword`: keyword heard
 The phone sends this the moment on-device speech recognition hears a keyword. The server sends the `keyword` template alert **instantly**, turns the session into `kind: "panic"` (**same session id and guardian link**), then starts the agent follow-up. The phone stops speech recognition and starts recording right away; it does not wait for the reply.
@@ -121,7 +127,7 @@ One 10 s chunk per request, uploaded as soon as it is recorded. If offline, the 
 | `durationMs` | field, integer | usually ~10000 |
 | `audio` | file | `audio/mp4` (`.m4a`, expo-audio default), ≤ 2 MB |
 
-Response `{"ok": true, "seq": 3, "duplicate": false}`. **Idempotent:** the same `seq` again returns `200 {"ok":true,"seq":3,"duplicate":true}` and keeps the first file, so retries are always safe. Only accepted for `panic` sessions (`409 {"error":"not a panic session"}` otherwise). The server transcribes each chunk (Groq Whisper) in the background.
+Response `{"ok": true, "seq": 3, "duplicate": false}`. **Idempotent:** the same `seq` again returns `200 {"ok":true,"seq":3,"duplicate":true}` and keeps the first file, so retries are always safe. Only accepted for `panic` sessions (`409 {"error":"not a panic session"}` otherwise). Missing file → `400 {"error":"missing audio file"}`; file over 2 MB → `413`. Files are saved as `server/data/audio/<sessionId>/<seq>.m4a`. Transcription (Groq Whisper) is **not built yet**; `transcript` stays `null` until it is.
 
 ### `GET /sessions/:id/status`: alert timeline for the phone ("Stay with me")
 The phone polls every 5 s while a session is open.
@@ -135,10 +141,10 @@ The phone polls every 5 s while a session is open.
     { "at": 1791628815000, "kind": "agent", "text": "Follow-up sent with nearest police station" },
     { "at": 1791628900000, "kind": "ack", "text": "Riya is on it" } ] }
 ```
-- `status`: `active` or `ended`. **A duress session shows exactly what a cancelled session shows** (`status: "ended"`, empty `timeline`), so the phone can never reveal it (rule 7).
-- `timeline[].kind`: `alert` | `agent` | `ack` | `info`. Texts are ready to display.
+- `status`: `active` or `ended`. **A duress session shows exactly what a cancelled session shows** (`status: "ended"`, nothing from the duress alert onwards in `timeline`, `chunksReceived: 0`), so the phone can never reveal it (rule 7).
+- `timeline[].kind`: `alert` | `agent` | `ack` | `info`. Texts are ready to display. `info` covers "Could not reach Mum (Telegram link not opened yet?)" and "No contacts set up to alert: …". `agent` items appear once the agent is built.
 
-## Medical and helplines (planned, lane 1; used by lane 4)
+## Medical and helplines (exists, lane 1; used by lane 4)
 
 ### `POST /medical`: medical fast-dial
 The phone opens the dialler **immediately** with its cached ambulance number (from `GET /helplines`, fallback `112`) and sends this in parallel; it never waits for the reply before dialling. Always works, also inside a safe zone (rule 6).
@@ -221,8 +227,10 @@ Data source for lane 2: tables `users(name)`, `sessions`, `locations`, `alerts`,
 - The agent stops escalating once any ack exists (it reads `acks`).
 - Personal links: alerts may use `/g/<token>?c=<linkCode>` so the page can pre-fill the name and send `contactCode`.
 
-### `GET /g/:token/audio/:seq` (lane 1)
+### `GET /g/:token/audio/:seq` (lane 1, exists)
 Streams the audio chunk (`audio/mp4`) for the guardian page player. 404 if missing.
+
+Lane 1 tables/columns that now **exist** (lane 2 can read them): `audio_chunks(session_id, seq, started_at, duration_ms, file, mime, bytes, transcript, created_at)`, `summaries(id, session_id, text, created_at)` (empty until the agent is built), `sessions.expires_at`, `sessions.keyword`, `sessions.snippets` (JSON), `users.medical_card` (JSON text), `alerts.sent_to` / `alerts.failed_to` (JSON arrays of contact names).
 
 ## Walking buddy (planned, lane 2; screens also lane 2)
 
@@ -291,9 +299,10 @@ Owner only. `{}` → `{"ok": true, "status": "declined"}`.
 | Endpoint | Lane | Status |
 |---|---|---|
 | `GET /health`, `POST /users`, `GET/PATCH /me`, `POST/DELETE /contacts`, `POST /sessions`, `/heartbeat`, `/end` | 1 | exists |
-| `medicalCard` in `/me`, session `kind`, `POST /sessions/:id/extend`, `battery_low` | 1 | planned |
-| `POST /sessions/:id/keyword`, `POST /panic`, `POST /sessions/:id/audio`, `GET /sessions/:id/status`, `GET /g/:token/audio/:seq` | 1 (`routes/panic.ts`) | planned |
-| `POST /medical`, `GET /helplines` | 1 (`routes/help.ts`) | planned |
+| `medicalCard` in `/me`, session `kind`, `POST /sessions/:id/extend`, `battery_low` | 1 | exists |
+| `POST /sessions/:id/keyword`, `POST /panic`, `POST /sessions/:id/audio`, `GET /sessions/:id/status`, `GET /g/:token/audio/:seq` | 1 (`routes/panic.ts`, `audio.ts`, `status.ts`) | exists |
+| `POST /medical`, `GET /helplines` | 1 (`routes/help.ts`) | exists |
+| Escalation agent follow-ups, Groq transcription, AI summary | 1 (`server/agent/`) | planned |
 | `GET /places/nearby`, `findNearby()` | 2 (`places/`) | planned |
 | `GET /g/:token`, `GET /g/:token/data`, `POST /g/:token/ack` | 2 (`routes/guardian.ts`) | planned |
 | `/buddy/*` | 2 (`buddy/`) | planned |

@@ -8,11 +8,21 @@ import { authUser, contactJson, meJson, newLinkCode, newToken } from "./common.j
 // 1–15 min, set from the app's Settings slider.
 const escalationWait = z.number().int().min(60).max(900);
 
+const cardField = z.string().trim().max(200).optional();
+// Shown to the inner circle in a medical alert and on the guardian page. Whole card is
+// replaced on every PATCH; null clears it.
+const medicalCard = z
+  .object({
+    bloodGroup: cardField, allergies: cardField, conditions: cardField,
+    medications: cardField, emergencyNotes: cardField, homeAddress: cardField,
+  })
+  .nullable();
+
 const createUserBody = z.object({
   name: z.string().trim().min(1).max(60),
   escalationWaitSeconds: escalationWait.optional(),
 });
-const updateUserBody = createUserBody.partial();
+const updateUserBody = createUserBody.partial().extend({ medicalCard: medicalCard.optional() });
 const contactBody = z.object({
   name: z.string().trim().min(1).max(60),
   tier: z.enum(["inner", "wider"]).default("inner"),
@@ -26,6 +36,7 @@ export async function userRoutes(app: FastifyInstance) {
       token: newToken(24),
       name: body.name,
       escalation_wait_seconds: body.escalationWaitSeconds ?? config.escalationWaitSeconds,
+      medical_card: null,
       created_at: Date.now(),
     };
     run(
@@ -47,6 +58,9 @@ export async function userRoutes(app: FastifyInstance) {
     if (body.name) run("UPDATE users SET name = ? WHERE id = ?", body.name, user.id);
     if (body.escalationWaitSeconds) {
       run("UPDATE users SET escalation_wait_seconds = ? WHERE id = ?", body.escalationWaitSeconds, user.id);
+    }
+    if (body.medicalCard !== undefined) {
+      run("UPDATE users SET medical_card = ? WHERE id = ?", body.medicalCard ? JSON.stringify(body.medicalCard) : null, user.id);
     }
     return meJson(getOne<UserRow>("SELECT * FROM users WHERE id = ?", user.id)!);
   });
