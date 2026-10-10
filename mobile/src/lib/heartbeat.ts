@@ -26,7 +26,9 @@ async function send(body: object) {
     const r = await api.post<{ active: boolean }>(`/sessions/${id}/heartbeat`, body, 8000);
     lastSent = Date.now();
     if (!r.active) {
-      // Ended on the server (e.g. suspicion auto-off). The UI picks this up from status polling.
+      // Ended on the server (e.g. suspicion auto-off after 30 min): stop here too.
+      const { setActive } = await import("./session");
+      await setActive(null);
     }
   } catch {
     // offline: the next tick retries; the server will raise lost contact if this lasts 45 s

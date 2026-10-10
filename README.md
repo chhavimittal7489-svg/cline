@@ -83,6 +83,17 @@ The URL changes every time the tunnel restarts. Repeat both steps whenever that 
 4. Open SafeWalk on the phone and scan the QR code or pick the laptop from the list.
 5. If the phone can't reach the laptop (some networks block it), use `npx expo start --dev-client --tunnel`.
 
+## Demo day: run everything from this laptop (about 5 minutes)
+
+1. **Terminal 1, server:** `cd server; npm run dev`. The log should say `Notifier: telegram` and `Escalation agent: on (cline / anthropic/claude-haiku-5.5)`.
+2. **Terminal 2, tunnel:** `cd server; npm run tunnel`. Copy the `https://….trycloudflare.com` URL, put it in `server/.env` as `PUBLIC_BASE_URL=…`, and restart terminal 1 (Ctrl+C, then `npm run dev`).
+3. **Terminal 3, app bundler:** `cd mobile; npx expo start --dev-client --tunnel`. Open SafeWalk on each phone and scan the QR code.
+4. **Phone A (Priya):** Home → ⚙ Settings → server address = the tunnel URL, name, PIN, duress PIN, escalation wait 1 min → Save. Add contacts (`+ Inner`) for Mum and a friend. Use **Share link** to send each person their Telegram link; they press **Start**. Tap **Refresh linked status** until both say "Telegram linked".
+5. **Private zones:** Home → Private zones → tap the map on the hostel → Save zone.
+6. **Phone B:** same Settings with another name (for the walking buddy demo). For the buddy email code, look in terminal 1 for `buddy code for …`.
+
+What each demo step uses: Walk tab (timer, PIN, duress PIN), SOS tab (panic + audio), Home → "I feel uneasy" (say "bachao"), Help tab (medical fast-dial, helplines, nearby police/hospitals), Home → "Find a walking buddy". Family opens the live link from Telegram and presses "I'm on it". For the "lost contact" step, switch phone A to airplane mode for 45 s.
+
 ## Building a new development APK (only when native config changes)
 
 Only needed after adding a native library or changing `app.json` plugins/permissions. JS changes don't need a rebuild.
@@ -132,3 +143,5 @@ cd server; npm run smoke:2
 ```
 
 If the server runs on another port, set `$env:SMOKE_BASE_URL='http://localhost:<port>'` first. Test audio files land in `server/data/audio/` (gitignored).
+
+Guardian page, "I'm on it", Google Places and walking buddy: start the server with `$env:AGENT_ENABLED='false'` as well (so the test doesn't spend Cline credits), then `npm run smoke:3`.
