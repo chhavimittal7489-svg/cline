@@ -52,4 +52,5 @@ All in `.env.example`. Lane 1 uses: `PORT`, `PUBLIC_BASE_URL`, `CLINE_API_KEY`, 
 - Lane 2: `POST /g/:token/ack` writing to `acks` (the agent stops escalating on it).
 
 ## Last commit
-See `git log -1` (recorded in `HANDOFF.md` after each lane 1 task).
+- `01248a9` Keyword, panic, medical fast-dial and battery_low send instant template alerts (also inside safe zones); medical card on /me; suspicion sessions auto-off after 30 min; idempotent panic audio upload; helplines by state; phone status timeline (duress looks cancelled). smoke:2 46/46, smoke 20/20
+- (plus a lane-file-only commit on top recording this hash; see `git log -1`)
