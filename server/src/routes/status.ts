@@ -1,4 +1,5 @@
 import { getAll, getOne, type AlertRow, type SessionRow } from "../db.js";
+import "../agent/events.js"; // creates the agent_events table
 
 interface TimelineItem {
   at: number;
@@ -41,8 +42,12 @@ export function sessionStatus(s: SessionRow) {
     : Infinity;
   const alerts = getAll<AlertRow>("SELECT * FROM alerts WHERE session_id = ? AND type != 'duress' ORDER BY created_at", s.id);
   const acks = getAll<{ name: string; at: number }>("SELECT name, at FROM acks WHERE session_id = ? ORDER BY at", s.id);
+  const events = getAll<{ at: number; kind: "agent" | "info"; text: string }>(
+    "SELECT at, kind, text FROM agent_events WHERE session_id = ? ORDER BY at", s.id,
+  );
   const timeline = [
     ...alerts.flatMap((a) => alertItems(a, s)),
+    ...events.filter((e) => !e.text.includes("I'm on it")).map((e): TimelineItem => ({ at: e.at, kind: e.kind, text: e.text })),
     ...acks.map((k): TimelineItem => ({ at: k.at, kind: "ack", text: `${k.name} is on it` })),
   ]
     .filter((i) => i.at < duressAt)

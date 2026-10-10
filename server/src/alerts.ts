@@ -6,6 +6,7 @@ import {
 import type { Helpline } from "./helplines.js";
 import { log } from "./log.js";
 import { notify } from "./notify/index.js";
+import { startEscalation } from "./agent/escalation.js";
 
 // Safety rule 1: every first alert is a fixed template sent by plain code. No AI here.
 export type AlertType = "timer" | "duress" | "lost_contact" | "keyword" | "panic" | "medical" | "battery_low";
@@ -127,6 +128,8 @@ export async function fireAlert(session: SessionRow, type: AlertType, extra: Ale
   const result = await sendToContacts(session, inner, buildWiderMessage(type, name, session, now, extra));
   run("UPDATE alerts SET sent_to = ?, failed_to = ? WHERE id = ?",
     JSON.stringify(result.sentTo), JSON.stringify(result.failedTo), alertId);
+  // Only AFTER the template went out: the agent adds follow-ups (it can never cancel).
+  startEscalation(session.id, type);
   return result;
 }
 

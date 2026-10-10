@@ -7,6 +7,7 @@ import { dataDir, getOne, run, type AudioChunkRow } from "../db.js";
 import { log } from "../log.js";
 import { authUser } from "./common.js";
 import { ownSession } from "../sessionStore.js";
+import { onAudioChunk } from "../agent/summary.js";
 
 const MAX_CHUNK_BYTES = 2 * 1024 * 1024;
 
@@ -57,6 +58,7 @@ export async function audioRoutes(app: FastifyInstance) {
       throw err;
     }
     log.info(`audio chunk ${meta.seq} saved for session ${s.id} (${audio.data.length} bytes)`);
+    onAudioChunk(s.id, meta.seq); // background: transcribe + AI summary
     return { ok: true, seq: meta.seq, duplicate: false };
   });
 
