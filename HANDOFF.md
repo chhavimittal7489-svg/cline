@@ -13,16 +13,29 @@ File ownership: `docs/LANES.md`. HTTP contract: `docs/API.md`. Only lane 1 edits
 
 **Repo:** https://github.com/chhavimittal7489-svg/cline
 
-## Current status
-- **Phase 0 done.** Server boots, `/health` works locally and through the cloudflared tunnel.
-- **Phase 1 server done** (sessions, timer, duress, 45 s dead man's switch, fixed-template alerts, Telegram/console notifier, Telegram contact linking). `npm run smoke` 20/20 PASS. Details in `handoff/lane1-server.md`, endpoints in `docs/API.md`.
-- **Parallel setup done:** lanes, API contract, lane handoff files, stub Fastify plugins for every lane registered in `server/src/app.ts`.
-- **Phase 1 mobile in progress** (lane 3).
+## Current status (all lanes built on one laptop, 10 Oct 2026 evening)
+- **Team decision:** parallel lanes were dropped; everything was built on Yash's laptop. `docs/LANES.md` is kept for reference only.
+- **Server: every feature built.** Tested with console notifier:
+  - `npm run smoke` 20/20 (walk, timer, duress, dead man's switch, safe zone)
+  - `npm run smoke:2` 46/46 (medical card, suspicion mode, keyword, panic, audio upload, medical fast-dial, battery, helplines, status timeline)
+  - `npm run smoke:3` 19/19 with `AGENT_ENABLED=false` (guardian page + data, "I'm on it", escalation visible, duress is live for family, Google Places police, buddy email code + same-route match + accept)
+  - **Escalation agent tested once for real** (Cline credits, `anthropic/claude-haiku-5.5`): after a panic it called its tools and sent a calm follow-up with the live link to contact 1 in 3 iterations. If the AI fails or is off, a fixed reminder is sent instead; the ladder (who/when/stop on ack) is plain code.
+  - Groq transcription + AI summary are wired (`server/src/transcribe.ts`, `agent/summary.ts`) but **not yet tested with real audio**.
+- **App: every screen built** (Home, Walk, SOS, Help, Rise placeholder, Settings, Private zones map, I feel uneasy, Medical card, Walking buddy). `npx tsc --noEmit` clean and `npx expo export --platform android` bundles (3.1 MB). **Not yet run on a phone**: needs the demo-day steps in README.
 - **Dev build #2** APK, installed on both demo phones (Android 14 and Android 16): https://expo.dev/artifacts/eas/kf7f558I2teZ6wesg_W6sIlb1z9UU6nZBNpa6DjUPVU.apk (build page: https://expo.dev/accounts/astra-yages/projects/mobile/builds/5045df25-222e-42a7-912d-461c25b335ff). Contains every native module; JS-only changes need no rebuild.
 - Keys checked by lane 1: Telegram bot (`getMe` OK), Cline API (`anthropic/claude-haiku-5.5` replied), Google Places (New) `searchNearby` OK.
 
+## In progress
+- Nothing half-done in code. Next is testing on the two phones.
+
+## Next steps (ordered)
+1. Follow README "Demo day" on both phones: Settings, contacts, Telegram links, a safe zone.
+2. Run the 8 demo steps once and note what breaks (most likely: speech recognition language on each phone, background location permission, audio upload size).
+3. Switch `AGENT_MODEL` to `anthropic/claude-opus-5.5` for the final demo (test once first).
+4. Rehearse the demo end to end.
+
 ## How to run
-See `README.md` (fresh-laptop setup, server, tunnel, phone, smoke test).
+See `README.md` → "Demo day: run everything from this laptop" (and the fresh-laptop setup above it).
 
 ## Decisions
 - Notifier: **Telegram** (console for testing). Speech-to-text: **Groq** `whisper-large-v3-turbo`.
@@ -68,8 +81,12 @@ Helplines: `data/helplines.json` (8 entries verified 10 Oct 2026, all with sourc
 - **Telegram limit:** a bot can only message people who pressed Start on it once. Every emergency contact must open their link during setup; test with every team phone before the demo.
 - **npm 11 blocks install scripts.** After `npm ci` in `server/`, run `node node_modules\cloudflared\lib\cloudflared.js bin install` once (see README).
 - **EAS uses npm 10 with `npm ci`.** Before a new build, check with `npx npm@10 install --package-lock-only --include=dev` in `mobile/`.
-- **Guardian links (`/g/...`) 404** until lane 2 builds the page.
+- **Port 3000 on this laptop** was taken by a server started from `C:\dev\Cline hackathon - copy`. Close it before the demo, or it will fight over the Telegram bot (409 Conflict seen in the log today).
+- **Walking-buddy photos are not built** (`photoUrl` is always `null`); avatars show initials. The buddy email code is printed in the server log (allowed shortcut).
+- **Speech recognition** uses `hi-IN` and falls back to `en-IN` if the phone doesn't support Hindi; "help", "bachao" and "बचाओ" are matched. Not yet tested on the phones.
+- **Background location** uses a foreground-service notification ("SafeWalk is with you"). If Android blocks it, heartbeats still run while the app is open.
 - **Google Maps key is unrestricted** (hackathon shortcut). Restrict it after the demo.
 
 ## Last commit
-- See `git log -1`. Recorded in `handoff/lane1-server.md` / this file at the end of each lane 1 task.
+- `6cdd784` Demo-day README steps; app stops when the server ends a session; server log shows agent on/off; AGENT_ENABLED switch (plus this HANDOFF-only commit on top; see `git log -1`).
+- Earlier today: `937d993` complete app + buddy + places, `8aa453c` escalation agent + guardian page + Groq.
