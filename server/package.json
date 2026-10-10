@@ -13,7 +13,7 @@
     "smoke": "tsx scripts/smoke-phase1.ts",
     "smoke:2": "tsx scripts/smoke-phase2.ts",
     "smoke:3": "tsx scripts/smoke-phase3.ts",
-    "tunnel": "cloudflared tunnel --url http://localhost:3000"
+    "tunnel": "node --env-file-if-exists=.env scripts/tunnel.mjs"
   },
   "dependencies": {
     "@cline/sdk": "0.0.92",

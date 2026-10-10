@@ -11,6 +11,8 @@ export const config = {
   notifyProvider: process.env.NOTIFY_PROVIDER ?? "console",
   telegramBotToken: process.env.TELEGRAM_BOT_TOKEN ?? "",
   telegramBotUsername: (process.env.TELEGRAM_BOT_USERNAME ?? "").replace(/^@/, ""),
+  // Only ONE server may poll a bot for contact linking. false = send alerts only, don't poll.
+  telegramPolling: process.env.TELEGRAM_POLLING !== "false",
   heartbeatTimeoutSeconds: num("HEARTBEAT_TIMEOUT_SECONDS", 45),
   escalationWaitSeconds: num("ESCALATION_WAIT_SECONDS", 300),
   // Escalation agent (Cline SDK). "cline" bills the team's Cline credits via CLINE_API_KEY.

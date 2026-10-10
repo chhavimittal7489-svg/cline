@@ -83,11 +83,23 @@ The URL changes every time the tunnel restarts. Repeat both steps whenever that 
 4. Open SafeWalk on the phone and scan the QR code or pick the laptop from the list.
 5. If the phone can't reach the laptop (some networks block it), use `npx expo start --dev-client --tunnel`.
 
+## Running next to another copy of this project (same laptop)
+
+This folder uses its own ports, so it never clashes with `C:\dev\Cline hackathon - copy` (server 3000, bundler 8081):
+
+| What | This folder | The copy |
+|---|---|---|
+| Server | `PORT=4000` in `server/.env` | 3000 |
+| App bundler | `npm run phone` → port 8082 | 8081 |
+| Tunnel | `npm run tunnel` follows `PORT` automatically | — |
+
+**Telegram:** both copies use the same bot token, and Telegram lets only ONE server read the bot's messages. So here `TELEGRAM_POLLING=false`: this server still **sends** alerts, but contacts pressing **Start** are linked by whichever server polls. For a full test of contact linking, either stop the copy and set `TELEGRAM_POLLING=true`, or create a second bot with @BotFather and put its token/username in this `server/.env`.
+
 ## Demo day: run everything from this laptop (about 5 minutes)
 
 1. **Terminal 1, server:** `cd server; npm run dev`. The log should say `Notifier: telegram` and `Escalation agent: on (cline / anthropic/claude-haiku-5.5)`.
 2. **Terminal 2, tunnel:** `cd server; npm run tunnel`. Copy the `https://….trycloudflare.com` URL, put it in `server/.env` as `PUBLIC_BASE_URL=…`, and restart terminal 1 (Ctrl+C, then `npm run dev`).
-3. **Terminal 3, app bundler:** `cd mobile; npx expo start --dev-client --tunnel`. Open SafeWalk on each phone and scan the QR code.
+3. **Terminal 3, app bundler:** `cd mobile; npm run phone` (port 8082). Phone and laptop on the **same Wi-Fi/hotspot**. Open SafeWalk on the phone → "Enter URL manually" → `http://<laptop-IP>:8082` (find the IP with `ipconfig`, "IPv4 Address"), or scan the QR code.
 4. **Phone A (Priya):** Home → ⚙ Settings → server address = the tunnel URL, name, PIN, duress PIN, escalation wait 1 min → Save. Add contacts (`+ Inner`) for Mum and a friend. Use **Share link** to send each person their Telegram link; they press **Start**. Tap **Refresh linked status** until both say "Telegram linked".
 5. **Private zones:** Home → Private zones → tap the map on the hostel → Save zone.
 6. **Phone B:** same Settings with another name (for the walking buddy demo). For the buddy email code, look in terminal 1 for `buddy code for …`.

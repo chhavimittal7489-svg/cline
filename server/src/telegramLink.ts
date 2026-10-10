@@ -40,6 +40,10 @@ export async function startTelegramPolling(): Promise<void> {
     log.warn("TELEGRAM_BOT_TOKEN not set: contact linking is disabled");
     return;
   }
+  if (!config.telegramPolling) {
+    log.warn("TELEGRAM_POLLING=false: alerts are sent, but contact linking (/start) is handled by another server");
+    return;
+  }
   const api = `https://api.telegram.org/bot${config.telegramBotToken}`;
   let offset = 0;
   for (;;) {
@@ -52,7 +56,15 @@ export async function startTelegramPolling(): Promise<void> {
         await handleUpdate(u).catch((err) => log.error(`telegram update failed: ${(err as Error).message}`));
       }
     } catch (err) {
-      log.warn(`telegram polling error (retrying in 5 s): ${(err as Error).message}`);
+      const msg = (err as Error).message;
+      if (msg.includes("Conflict")) {
+        // Another server (e.g. a second copy of this project) polls the same bot. Contacts who
+        // press Start may be answered by that server instead, so linking is unreliable here.
+        log.error("TELEGRAM CONFLICT: another server is using the same bot. Stop it, or use a second bot token (see README).");
+        await new Promise((r) => setTimeout(r, 30_000));
+        continue;
+      }
+      log.warn(`telegram polling error (retrying in 5 s): ${msg}`);
       await new Promise((r) => setTimeout(r, 5000));
     }
   }
