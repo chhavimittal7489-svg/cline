@@ -47,7 +47,8 @@ export function sessionStatus(s: SessionRow) {
   );
   const timeline = [
     ...alerts.flatMap((a) => alertItems(a, s)),
-    ...events.filter((e) => !e.text.includes("I'm on it")).map((e): TimelineItem => ({ at: e.at, kind: e.kind, text: e.text })),
+    // Acks are shown from the acks table below, so skip their duplicate agent event.
+    ...events.filter((e) => !e.text.endsWith("Escalation stopped.")).map((e): TimelineItem => ({ at: e.at, kind: e.kind, text: e.text })),
     ...acks.map((k): TimelineItem => ({ at: k.at, kind: "ack", text: `${k.name} is on it` })),
   ]
     .filter((i) => i.at < duressAt)

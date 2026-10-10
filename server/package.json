@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "smoke": "tsx scripts/smoke-phase1.ts",
     "smoke:2": "tsx scripts/smoke-phase2.ts",
+    "smoke:3": "tsx scripts/smoke-phase3.ts",
     "tunnel": "cloudflared tunnel --url http://localhost:3000"
   },
   "dependencies": {
